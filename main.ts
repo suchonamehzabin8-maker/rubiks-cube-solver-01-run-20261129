@@ -449,13 +449,41 @@ function solveFirst(cube, maxLength, nodes) {
   return found;
 }
 
+
+// Inverse-cube trick: solving the inverse cube and reversing+inverting its
+// solution often finds a shorter solution than the forward search alone.
+// The forward search keeps the exact budgets of the submitted version, so
+// taking the shorter of the two can only improve each cube. Inverse searches
+// share a deterministic node pool so total work stays well inside the 60s wall.
+function inverseCube(c) {
+  const inv = solvedCube();
+  for (let i = 0; i < 8; i++) { inv.cp[c.cp[i]] = i; inv.co[c.cp[i]] = (3 - c.co[i]) % 3; }
+  for (let i = 0; i < 12; i++) { inv.ep[c.ep[i]] = i; inv.eo[c.ep[i]] = c.eo[i]; }
+  return inv;
+}
+function invertMoves(moves) {
+  return moves.slice().reverse().map((m) => ((m / 3) | 0) * 3 + (2 - (m % 3)));
+}
+let invPoolUsed = 0;
+const INV_POOL = 260000000;
+
 // ---------------------------------------------------------------- driver
 const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 for (const id of readdirSync(I).sort()) {
   const cube = fromFacelets(readFileSync(join(I, id, 'cube.txt'), 'utf8').trim());
   if (cube === null) throw new Error(`${id}/cube.txt names no cube`);
-  const { moves } = solveCube(cube, { nodes: 60000000, p1nodes: 20000000, p2cap: 1500000, d1max: 13 });
+  let { moves } = solveCube(cube, { nodes: 60000000, p1nodes: 20000000, p2cap: 1500000, d1max: 13 });
+  if (invPoolUsed < INV_POOL) {
+    const invRes = solveCube(inverseCube(cube), { nodes: 30000000, p1nodes: 20000000, p2cap: 1500000, d1max: 13 });
+    invPoolUsed += invRes.nodes;
+    if (invRes.moves) {
+      const cand = invertMoves(invRes.moves);
+      const chk = cloneCube(cube);
+      for (const m of cand) applyMove(chk, m);
+      if (isSolved(chk) && (!moves || cand.length < moves.length)) moves = cand;
+    }
+  }
   if (!moves) throw new Error(`${id}: no solution found`);
   // verify by replaying on the scrambled cube
   const check = cloneCube(cube);
